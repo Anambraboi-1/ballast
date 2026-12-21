@@ -10,6 +10,10 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   `CODEOWNERS`, a label set, per-service and per-package READMEs.
 
 ### Changed
+- **Production images (#767):** the service image holds one service's compiled output and production
+  dependencies, and runs `node` under `tini` with a `HEALTHCHECK` on the HTTP services. `SERVICE` is now a
+  build argument (`--build-arg SERVICE=keeper`), not a runtime variable. Migrations, seeds and operator
+  CLIs run from the new `tools` image. The indexer stops without waiting out its poll interval.
 - **Breaking (`pledge-vault` ABI, #180):** `PledgeVault::configure_asset` now takes only
   `admin, asset, credit_line, custody_mode`; its `price_guard`, `haircut_bps` and `thresholds`
   arguments are gone, and `asset_configured` carries `(credit_line, custody_mode)`. `release`

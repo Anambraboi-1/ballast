@@ -60,3 +60,11 @@ jobs:
         run: for f in scripts/*.sh; do bash -n "$f"; done
       - name: Docker build context excludes env files and secrets
         run: scripts/check-docker-context.sh
+
+  service-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Images are pruned, start, stop promptly and can migrate
+        run: scripts/check-service-image.sh
