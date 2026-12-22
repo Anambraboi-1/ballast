@@ -22,6 +22,8 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   Built, Partial, Diverged or Not started, with a note and a link to the code. Version bumped to 1.1 (#748).
 - Contributor documentation: `ARCHITECTURE.md`, `TROUBLESHOOTING.md`, issue and PR templates,
   `CODEOWNERS`, a label set, per-service and per-package READMEs.
+- `scripts/doctor.sh [--for deploy|dev|mainnet]` checks required tools and versions; `deploy.sh`,
+  `dev-setup.sh` and `deploy-mainnet-prices.sh` run it first (#750).
 - `scripts/check-deploy-config.sh`, run in CI: `docker compose config` on both compose files, the expected
   service list with and without the `lending` and `seed` profiles, every variable the prod compose reads
   being in `deploy/.env.prod.example`, and `caddy validate` on `deploy/Caddyfile`. Dummy values only (#772).
