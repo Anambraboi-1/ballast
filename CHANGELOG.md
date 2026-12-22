@@ -35,6 +35,10 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   being in `deploy/.env.prod.example`, and `caddy validate` on `deploy/Caddyfile`. Dummy values only (#772).
 
 ### Changed
+- `price-guard`: the module comment now describes current behaviour only, and `contracts/price-guard/README.md`
+  gained a function table, the status decision flow and a table of constants (#125). History dropped from the comment:
+  the 2026-02-22 YieldBlox exploit that motivated the contract, `publish_nav` signatures becoming verified on-chain,
+  and the move of per-asset keys out of instance storage, which needs a redeploy rather than an upgrade.
 - Console accessibility: every input and select in the borrower, lender, repo and exit views has an
   accessible name (the per-line fund and withdraw fields name their line), errors are announced as
   alerts and loading as status, the selected credit line is marked with `aria-pressed`, and inputs

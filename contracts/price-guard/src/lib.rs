@@ -5,82 +5,28 @@
 #![allow(deprecated)]
 
 //! `PriceGuard` (PRD §6.2, §6.4, §8): the median/band/staleness/halt rules that stand between a
-//! manipulated or stale price and a draw/exit/repo/liquidation. This is the contract that exists
-//! *because* the 2026-02-22 YieldBlox exploit borrowed against a manipulated Reflector DEX price
-//! for USTRY — Ballast never lends against a DEX price, and never accepts fewer than two fresh,
-//! agreeing sources.
+//! manipulated or stale price and a draw/exit/repo/liquidation. Ballast never lends against a DEX
+//! price, and never accepts fewer than two fresh, agreeing sources. See this crate's `README.md` for
+//! the function table, the status flow, the constants and the storage keys.
 //!
-//! **Documented simplification — source ingestion.** PRD §6.2 says PriceGuard "reads independent
-//! SEP-40 feeds"; this skeleton does not make a live cross-contract call out to a third-party
-//! SEP-40 feed contract (no such contract address exists yet to call). Instead, the off-chain
-//! `price-guard` service (PRD §6.5) pulls each source itself — issuer NAV, the RedStone feed, the
-//! last observed redemption price — and pushes each one here, tagged by name, via
-//! `publish_nav`/`publish_source`. `guarded_price` then runs the real median/band/staleness/halt
-//! logic over whatever sources are on hand. A follow-up can add a live cross-contract SEP-40 read
-//! once a feed contract exists; the `PriceSource` shape (from `ballast_common::price`) already
-//! matches SEP-40's `{ price, timestamp }` closely enough that swapping the ingestion path
-//! wouldn't change `guarded_price`'s logic.
+//! **Source ingestion.** The off-chain `price-guard` service pulls each source (issuer NAV, the
+//! RedStone feed, the last redemption price) and pushes it with `publish_nav`/`publish_source`.
+//! `guarded_price` runs the rules over the fresh, allowlisted sources on hand.
 //!
-//! **SEP-40 view.** Other protocols (Blend, Templar; PRD §14) read this contract through the
-//! Oracle Consumer Interface, SEP-40 version [`SEP40_VERSION`] (`base`, `assets`, `decimals`,
-//! `resolution`, `price`, `prices`, `lastprice`). The view answers only when the guard's status is
-//! `Ok`; for `Degraded` and `Halted` it returns `None`, so a SEP-40 consumer cannot be handed a
-//! price Ballast itself would refuse to lend against. Ballast's own contracts keep using
-//! `guarded_price`, which carries the status and the last good value. See the README for the
-//! details of each function.
+//! **SEP-40 view.** Other protocols read this contract through the Oracle Consumer Interface,
+//! version [`SEP40_VERSION`]. It returns `None` unless the status is `Ok`. Ballast's own contracts
+//! use `guarded_price`, which also carries the status and the last good value.
 //!
-//! **`publish_nav`'s `sig` parameter — now verified on-chain.** `Address` in Soroban doesn't
-//! expose a raw public key, so this contract adds its own tiny key-registration mechanism:
-//! `configure_issuer_key` (admin-only) stores a raw Ed25519 public key per asset
-//! (`DataKey::IssuerPubKey`), and `publish_nav` verifies `sig` against it via
-//! `env.crypto().ed25519_verify(..)` over the canonical message
-//! `"ballast-nav-v1:{contract}:{asset_code}:{ts}:{value}"` — the SAME message the off-chain
-//! `price-guard` service signs and verifies before it ever calls `publish_nav` (see
-//! `services/price-guard/src/navSignature.ts`). `{contract}` is this PriceGuard's own `C...`
-//! strkey and `asset_code` is the asset's ticker as raw UTF-8 bytes, bound on-chain once by
-//! `configure_issuer_key` (`DataKey::AssetCode`) rather than passed to `publish_nav` (#90). A
-//! signature is therefore valid for exactly one deployment and one asset: it cannot be replayed
-//! on a redeployed PriceGuard or against another asset that shares the issuer key. The code
-//! cannot be changed once bound; a different ticker means a new asset entry.
+//! **NAV signatures.** `publish_nav` verifies an Ed25519 signature against the asset's registered
+//! issuer key, over `"ballast-nav-v1:{contract}:{asset_code}:{ts}:{value}"`, so a signature is valid
+//! for one deployment and one asset. The asset code is bound once by `configure_issuer_key`. The
+//! per-asset `require_nav_signature` flag defaults to `true`; turning it off is for bring-up only,
+//! and after the first reading goes through `queue_config` and the 48h timelock.
 //!
-//! An admin-settable `require_nav_signature` flag, kept **per asset** (`DataKey::RequireNavSignature`,
-//! `true` when never set; see `configure_signature_requirement`), exists as a local-testing/bring-up
-//! affordance: a fresh local/testnet asset has no issuer key registered yet, and forcing signature
-//! checks on from its very first `publish_nav` call would brick the smoke-test flow before anyone's
-//! had a chance to run `configure_issuer_key`. It is NOT a security control — production deploys
-//! should leave it at its default `true` once real issuer keys are configured. Because the flag is
-//! per asset, turning it off for a test asset leaves every other asset on the same contract
-//! signature-checked. Requiring signatures applies at once; disabling them applies at once only
-//! while the asset has no stored flag and no published reading (bring-up), and otherwise has to go
-//! through `queue_config` and the 48h timelock. See `contracts/README.md` for the
-//! testnet-smoke-flow implication.
-//!
-//! **Storage layout.** All per-asset state (`Config`, `Source`, `SourceNames`, `NavRecord`,
-//! `LastGood`, `RollingReference`, `RollingReferenceUpdated`, `Halted`, `PendingHaltValue`,
-//! `IssuerPubKey`, `AssetCode`, `RequireNavSignature`, `LastStatus`, `SourceAllowed`,
-//! `SourceMaxStaleness`) lives in persistent storage, one entry per
-//! key, with the TTL extended (`ttl::extend_persistent`) whenever the entry is read or written.
-//! Queued config changes, role changes and upgrades are persistent too. The instance entry holds
-//! only the roles, a pending admin transfer and the timelock id counter, so its size does not grow
-//! with the number of assets. This layout replaced one that kept the per-asset keys in instance
-//! storage: an existing deployment must be redeployed, not upgraded in place (see
-//! `contracts/README.md`).
-//!
-//! The real trust boundary is still `require_price_publisher`'s `require_auth()`: only the
-//! configured off-chain publisher may call `publish_nav`/`publish_source` at all. Signature
-//! verification adds a second, independent check — the publisher itself must have received a
-//! validly-signed reading from the issuer, not just be an authorized caller.
-//!
-//! **Rotating the publisher without redeploying.** Roles live in this contract's storage, so the
-//! admin can queue a `price_publisher` rotation (`queue_role_change`), wait out the same 48h
-//! timelock used for risk parameters, and apply it with `execute_role_change`. `LastGood`, a
-//! `Halted` latch, configured assets and registered issuer keys all survive the rotation, unlike
-//! `scripts/redeploy-price-guard.sh`, which deploys a new contract id and therefore loses them.
-//! When the publisher key is also the NAV attestor (the default wiring — see
-//! `scripts/configure-nav-key.sh`), call `configure_issuer_key` with the new key in the same
-//! operational window: `publish_nav` verifies `sig` against the registered issuer key, not
-//! against the `price_publisher` role, so until that call lands the new publisher cannot publish
-//! NAV. See `contracts/README.md` for the full sequence.
+//! **Storage and roles.** Per-asset state is persistent, with its TTL extended on use; the instance
+//! entry holds only roles, a pending admin transfer and the timelock id counter. Only the configured
+//! `price_publisher` may publish. Rotating it (`queue_role_change`) keeps all asset state, but the
+//! new key cannot publish NAV until it is also registered with `configure_issuer_key`.
 
 use ballast_common::{
     access::{self, Roles},

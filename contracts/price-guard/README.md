@@ -115,3 +115,73 @@ Every per-asset entry's TTL is extended (`ttl::extend_persistent`) whenever it i
 ### Migration / Redeploy Note
 
 Earlier builds kept these keys in instance storage, and this build never reads them there, so an existing deployment must be **redeployed**, not upgraded in place with `queue_upgrade`/`execute_upgrade`: after an in-place upgrade every asset reads as unconfigured, and reconfiguring it brings it back without its `LastGood` baseline, `Halted` latch or issuer key. On testnet/local, `scripts/redeploy-price-guard.sh` deploys the new contract, configures `RWA1`, registers the NAV key, requires signatures and repoints the consumers; any other asset needs `configure_asset`, `configure_issuer_key` and `configure_signature_requirement` on the new contract. See `contracts/README.md` for the full steps.
+
+## Functions
+
+Every function in the contract. "Signed by" is the role that must authorize the call.
+
+| Function | Arguments and result | Signed by |
+|---|---|---|
+| `initialize` | `(admin, pauser, keeper, price_publisher, risk)` | once, at setup |
+| `roles` | `() -> Roles` | none |
+| `propose_admin` | `(new_admin)` | admin |
+| `accept_admin` | `()` | the proposed admin |
+| `pending_admin` | `() -> Option<Address>` | none |
+| `queue_role_change` | `(role, new_address) -> u64` | admin |
+| `execute_role_change` | `(id)` | none (after 48h) |
+| `pending_role_change` | `(id) -> Option<PendingRoleChange>` | none |
+| `queue_upgrade` | `(admin, new_wasm_hash) -> u64` | admin |
+| `cancel_upgrade` | `(admin, id)` | admin |
+| `execute_upgrade` | `(id)` | none (after 48h) |
+| `pending_upgrade` | `(id) -> Option<PendingUpgrade>` | none |
+| `configure_asset` | `(admin, asset, band_bps, daily_move_band_bps, window_seconds, window_move_band_bps, max_staleness_s)` | admin |
+| `configure_issuer_key` | `(admin, asset, asset_code, issuer_pubkey)` | admin |
+| `asset_code` | `(asset) -> Option<Bytes>` | none |
+| `configure_signature_requirement` | `(admin, asset, required)` | admin |
+| `configure_source` | `(admin, asset, name, enabled)` | admin |
+| `is_source_allowed` | `(asset, name) -> bool` | none |
+| `configure_source_staleness` | `(admin, asset, name, max_staleness_s)` | admin |
+| `source_staleness` | `(asset, name) -> Option<u64>` | none |
+| `remove_source` | `(admin, asset, name)` | admin |
+| `queue_config` | `(admin, change) -> u64` | admin |
+| `cancel_config` | `(admin, id)` | admin |
+| `execute_config` | `(id)` | none (after 48h) |
+| `pending_config` | `(id) -> Option<PendingConfigChange>` | none |
+| `asset_config` | `(asset) -> Option<AssetGuardConfig>` | none |
+| `require_nav_signature` | `(asset) -> bool` | none |
+| `issuer_pubkey` | `(asset) -> Option<BytesN<32>>` | none |
+| `halt_info` | `(asset) -> Option<HaltInfo>` | none |
+| `last_good` | `(asset) -> Option<i128>` | none |
+| `publish_nav` | `(publisher, asset, value, ts, sig)` | price publisher |
+| `nav_record` | `(asset) -> Option<NavRecord>` | none |
+| `publish_source` | `(publisher, asset, source, value, ts)` | price publisher |
+| `guarded_price` | `(asset) -> GuardedPrice` | none |
+| `base` | `() -> Asset` | none |
+| `assets` | `() -> Vec<Asset>` | none |
+| `decimals` | `() -> u32` | none |
+| `resolution` | `() -> u32` | none |
+| `lastprice` | `(asset) -> Option<PriceData>` | none |
+| `price` | `(asset, timestamp) -> Option<PriceData>` | none |
+| `prices` | `(asset, records) -> Option<Vec<PriceData>>` | none |
+| `confirm_halt_cleared` | `(risk, asset)` | risk |
+
+## Status decision flow
+
+Only allowlisted sources that are not stale are counted.
+
+1. If the asset is already halted, it stays `Halted` and reports the last good value until the risk role calls `confirm_halt_cleared`.
+2. Else if there are fewer than two fresh sources, or they are not all within `band_bps` of each other, the status is `Degraded`.
+3. Else take their median. If it moved more than `daily_move_band_bps` from the last good value, the asset latches `Halted`.
+4. Else if it drifted more than `window_move_band_bps` from the rolling reference, the asset latches `Halted`.
+5. Else the status is `Ok` and the median becomes the last good value. The rolling reference is renewed once it is `window_seconds` old.
+
+`confirm_halt_cleared` promotes the pending value, if there is one, to both the last good value and the rolling reference, then removes the latch.
+
+## Constants and limits
+
+| Name | Value | Meaning |
+|---|---|---|
+| `MAX_FUTURE_SKEW_S` | `60` | A reading may be dated at most this many seconds ahead of ledger time |
+| `MAX_PRICE` | `1_000_000_000 * PRICE_SCALE` | Largest accepted price (7-decimal fixed point) |
+| Fresh sources | at most 8 | More than 8 fresh sources for one asset is refused |
+| `require_nav_signature` | defaults to `true` | Per asset |
