@@ -26,6 +26,13 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   risk config is the only one. `scripts/deploy.sh` and `scripts/redeploy-price-guard.sh` are
   updated; an existing deployment needs PledgeVault redeployed (stored `AssetConfig` changed shape).
 
+### Security
+- The sanctions screen no longer drops listed names shorter than five characters (#870). Short aliases
+  such as `ETA` and `BNC`, and listings whose only name is short (`KOTI CORP`), are now matched;
+  matching is still on the whole name, so `ETA Holdings` does not match `ETA`. Only names with nothing
+  to match on (digits alone, one or two characters, a single generic word such as `BANK` or `ABU`) are
+  left out, and the count and reasons are logged at every load. On the OFAC files of 2026-12-17 this
+  recovers 881 of 943 dropped names and cuts the listings with no screened name from 119 to 3.
 ### Fixed
 - `RepoDvP::unwind` signed by the cash borrower now cuts the borrower's leg-2 USDC allowance to the
   sum still owed on their other settled trades (zero when none) instead of leaving the full ceiling
