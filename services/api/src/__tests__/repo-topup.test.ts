@@ -19,6 +19,7 @@ const config: ApiConfig = {
 
 const BORROWER = { partyId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", account: "GBORROWER" };
 const TRADE_ID = "cccccccc-cccc-cccc-cccc-cccccccccccc";
+const NO_ON_CHAIN_ID = "repo trade has no on-chain id recorded yet";
 const chain = { txHash: () => "topup-tx" } as unknown as ChainGateway;
 const bearer = (account: string) => ({ authorization: `Bearer ${signSessionToken(account, config.jwtSigningSecret)}` });
 
@@ -55,20 +56,28 @@ describe("POST /v1/repo/trades/:id/top-ups", () => {
     expect(res.statusCode).toBe(409);
     expect(topUp).not.toHaveBeenCalled();
   });
+
+  it("refuses a settled trade whose on-chain id is not recorded", async () => {
+    const { app, topUp } = server(BORROWER, { contractTradeId: null });
+    const res = await app.inject({ method: "POST", url: `/v1/repo/trades/${TRADE_ID}/top-ups`, headers: bearer(BORROWER.account), payload: { units: "1" } });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: NO_ON_CHAIN_ID });
+    expect(topUp).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /v1/repo/trades/:id/unwind", () => {
   const LENDER = { partyId: "llllllll-llll-llll-llll-llllllllllll", account: "GLENDERACCOUNT" };
   const STRANGER = { partyId: "ssssssss-ssss-ssss-ssss-ssssssssssss", account: "GSTRANGERACCOUNT" };
 
-  function unwindServer(caller = BORROWER) {
+  function unwindServer(caller = BORROWER, trade: Record<string, unknown> = {}) {
     const unwind = vi.fn().mockResolvedValue("xdr-unwind");
     const db = createFakeDb(
       new Map<unknown, unknown[]>([
         [schema.partyAccount, [
           { partyId: caller.partyId, stellarAccount: caller.account, role: "user" },
         ]],
-        [schema.repoTrade, [{ id: TRADE_ID, cashBorrowerId: BORROWER.partyId, cashLenderId: LENDER.partyId, status: "settled", contractTradeId: "9" }]],
+        [schema.repoTrade, [{ id: TRADE_ID, cashBorrowerId: BORROWER.partyId, cashLenderId: LENDER.partyId, status: "settled", contractTradeId: "9", ...trade }]],
       ]),
     );
     const app = buildServer({
@@ -118,6 +127,19 @@ describe("POST /v1/repo/trades/:id/unwind", () => {
     expect(res.json()).toMatchObject({ error: "repo trade not found" });
     expect(unwind).not.toHaveBeenCalled();
   });
+
+  it("refuses a settled trade whose on-chain id is not recorded", async () => {
+    const { app, unwind } = unwindServer(BORROWER, { contractTradeId: null });
+    const res = await app.inject({
+      method: "POST",
+      url: `/v1/repo/trades/${TRADE_ID}/unwind`,
+      headers: bearer(BORROWER.account),
+      payload: {},
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ error: NO_ON_CHAIN_ID });
+    expect(unwind).not.toHaveBeenCalled();
+  });
 });
 
 describe("settling a repo.top_up transaction", () => {
@@ -139,7 +161,7 @@ describe("settling a repo.top_up transaction", () => {
       }),
     } as unknown as Database;
     const settleChain = { outcome: async () => ({ status: "SUCCESS", ledger: 5, returnValue: undefined }) } as unknown as ChainGateway;
-    const intent = { txHash: "t", kind: "repo.top_up", refId: TRADE_ID, partyId: "p", payload: null, status: "pending", ledger: null, error: null, createdAt: new Date(), settledAt: null };
+    const intent = { txHash: "t", kind: "repo.top_up", refId: TRADE_ID, partyId: "p", payload: null, status: "pending", ledger: null, error: null, createdAt: new Date(), expiresAt: null, settledAt: null };
     await settleIntent(db, settleChain, { repoDvp: { trade: async () => onChain } } as unknown as ContractClients, intent);
     return updates;
   };
