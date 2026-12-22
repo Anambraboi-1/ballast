@@ -1012,6 +1012,7 @@ impl RepoDvp {
     ) -> u64 {
         cash_lender.require_auth();
         ttl::extend_instance(&env);
+        pause::require_not_paused(&env, &PauseScope::Repos);
         if cash_lender == cash_borrower {
             panic!("repo-dvp: cash_lender and cash_borrower must differ");
         }

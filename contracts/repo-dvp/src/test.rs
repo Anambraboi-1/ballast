@@ -3795,3 +3795,44 @@ fn margin_view_returns_zero_unsettled_for_proposed_unwound_trades() {
     assert_eq!(unwound_view.ltv_bps, 0);
     assert_eq!(unwound_view.state, MarginState::Healthy);
 }
+#[test]
+#[should_panic(expected = "Error(Contract, #3)")]
+fn propose_rejected_when_repos_paused() {
+    let h = setup();
+    h.env.as_contract(&h.repo, || {
+        pause::set_paused(&h.env, &PauseScope::Repos, true);
+    });
+    let maturity = h.env.ledger().timestamp() + 3_600;
+    RepoDvpClient::new(&h.env, &h.repo).propose(
+        &h.cash_lender,
+        &h.cash_borrower,
+        &h.rwa,
+        &(100 * PRICE_SCALE),
+        &(90 * PRICE_SCALE),
+        &500,
+        &RepoKind::Intraday,
+        &maturity,
+        &BytesN::from_array(&h.env, &[1u8; 32]),
+    );
+}
+
+#[test]
+#[should_panic(expected = "Error(Contract, #3)")]
+fn propose_rejected_when_all_paused() {
+    let h = setup();
+    h.env.as_contract(&h.repo, || {
+        pause::set_paused(&h.env, &PauseScope::All, true);
+    });
+    let maturity = h.env.ledger().timestamp() + 3_600;
+    RepoDvpClient::new(&h.env, &h.repo).propose(
+        &h.cash_lender,
+        &h.cash_borrower,
+        &h.rwa,
+        &(100 * PRICE_SCALE),
+        &(90 * PRICE_SCALE),
+        &500,
+        &RepoKind::Intraday,
+        &maturity,
+        &BytesN::from_array(&h.env, &[1u8; 32]),
+    );
+}
