@@ -128,7 +128,7 @@ call() {
     ERR=$(<"$ERR_FILE")
     if ((RC == 0)); then return 0; fi
     if ((attempt < 4)) && grep -qiE "$TRANSIENT" <<<"$ERR"; then
-      attempt+=1
+      ((attempt += 1))
       sleep 2
       continue
     fi

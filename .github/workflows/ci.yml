@@ -66,6 +66,17 @@ jobs:
       - name: Build contracts and enforce the WASM size budget
         run: scripts/check-contract-wasm-size.sh
 
+  shellcheck:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Preinstalled on the runner image; printed so a finding can be matched to a version.
+      - run: shellcheck --version
+      # In a git pathspec `*` also matches `/`, so this covers subdirectories such as scripts/lib/.
+      - name: Lint scripts/**/*.sh
+        run: git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck -x --severity=warning
+
   gates:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -74,7 +85,7 @@ jobs:
       - name: No mock data or mock modes in shipped code
         run: scripts/check-no-mocks.sh
       - name: Shell scripts parse
-        run: for f in scripts/*.sh; do bash -n "$f"; done
+        run: git ls-files -z 'scripts/*.sh' | xargs -0 -n1 bash -n
       - name: Docker build context excludes env files and secrets
         run: scripts/check-docker-context.sh
       - name: Compose files and Caddyfile are valid, with the expected services
