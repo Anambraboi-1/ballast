@@ -3689,6 +3689,24 @@ mod config_timelock {
     }
 }
 
+#[test]
+#[should_panic(expected = "repo-dvp: cash_lender and cash_borrower must differ")]
+fn propose_rejects_same_lender_and_borrower() {
+    let h = setup();
+    let maturity = h.env.ledger().timestamp() + 3_600;
+    RepoDvpClient::new(&h.env, &h.repo).propose(
+        &h.cash_lender,
+        &h.cash_lender,
+        &h.rwa,
+        &(100 * PRICE_SCALE),
+        &(90 * PRICE_SCALE),
+        &500,
+        &RepoKind::Intraday,
+        &maturity,
+        &BytesN::from_array(&h.env, &[1u8; 32]),
+    );
+}
+
 /// The failure tables in `README.md` are what integrators read to map a panic to an error of their
 /// own, so every message in `lib.rs` has to be in them. A message that is renamed, or added without
 /// a row, fails here instead of silently breaking a service that matches on the old text.
