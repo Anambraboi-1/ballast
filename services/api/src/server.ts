@@ -27,6 +27,7 @@ import { registerRepoRoutes } from "./routes/repo.js";
 import { registerPositionRoutes } from "./routes/positions.js";
 import { registerReportRoutes } from "./routes/reports.js";
 import { registerPartyRoutes } from "./routes/parties.js";
+import { registerComplianceRoutes } from "./routes/compliance.js";
 import { registerTxRoutes } from "./routes/tx.js";
 import { getOpenApiDocument } from "./openapi.js";
 import { serializeReply } from "./bigint-json.js";
@@ -214,6 +215,7 @@ export function buildServer(options: BuildServerOptions = {}): FastifyInstance {
   registerRepoRoutes(app, db, contracts, chain);
   registerTxRoutes(app, db, chain, contracts);
   registerPartyRoutes(app, db);
+  registerComplianceRoutes(app, db, config);
   registerPositionRoutes(app, db);
   registerReportRoutes(app, db);
 
