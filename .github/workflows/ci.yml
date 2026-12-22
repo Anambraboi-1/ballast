@@ -160,3 +160,13 @@ jobs:
               exit 1
               ;;
           esac
+
+  service-image-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build service image
+        run: docker build --target service -t ballast-service .
+      - name: Smoke-test service image
+        run: scripts/test-image.sh ballast-service
