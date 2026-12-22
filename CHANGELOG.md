@@ -6,6 +6,9 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
 ## [Unreleased]
 
 ### Added
+- `PRD.md` section 9 lists every route `services/api` registers (41, up from 17), with how each is authenticated, where
+  behaviour differs from the original design, which webhook events are deliverable and which are reserved, and a
+  "Not yet" list. `services/api/src/__tests__/prd-routes.test.ts` fails when the list and the code disagree (#923).
 - Optional expiry for institution API keys (`expiresInDays` on creation, `expiresAt` in the list,
   an `x-api-key-expires-at` warning header in the last 7 days). Needs database migration `0015`.
 - `PriceGuard` implements the SEP-40 Oracle Consumer Interface, version 0.1.0 (#795): `base`, `assets`,
