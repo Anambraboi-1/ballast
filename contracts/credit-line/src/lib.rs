@@ -2830,6 +2830,49 @@ mod test {
         h.credit_line.repay(&h.borrower, &id, &(1 * PRICE_SCALE));
     }
 
+    /// Repay with zero amount panics with the expected message.
+    #[test]
+    #[should_panic(expected = "credit-line: amount must be positive")]
+    fn repay_rejects_zero_amount() {
+        let h = setup(0, PRICE_SCALE, PriceStatus::Ok);
+        let id = open_and_fund(&h, 1_000 * PRICE_SCALE, 1_000 * PRICE_SCALE);
+        h.credit_line.repay(&h.borrower, &id, &0);
+    }
+
+    /// Repay against an unknown line panics with the expected message.
+    #[test]
+    #[should_panic(expected = "credit-line: unknown line")]
+    fn repay_on_unknown_line() {
+        let h = setup(0, PRICE_SCALE, PriceStatus::Ok);
+        let id = 42; // non-existent line
+        h.credit_line.repay(&h.borrower, &id, &(1 * PRICE_SCALE));
+    }
+
+    /// A refused repay on a line with nothing owed leaves the line and every balance as they were.
+    #[test]
+    fn repay_rejects_nothing_owed_leaves_state_unchanged() {
+        let h = setup(0, PRICE_SCALE, PriceStatus::Ok);
+        let id = open_and_fund(&h, 1_000 * PRICE_SCALE, 1_000 * PRICE_SCALE);
+        let snapshot = || {
+            let line = h.credit_line.line(&id);
+            (
+                line.drawn,
+                line.funded,
+                h.credit_line.claimable_interest(&id),
+                h.token.balance(&h.credit_line.address),
+                h.token.balance(&h.borrower),
+            )
+        };
+        let before = snapshot();
+
+        let result = h
+            .credit_line
+            .try_repay(&h.borrower, &id, &(1 * PRICE_SCALE));
+
+        assert!(result.is_err());
+        assert_eq!(snapshot(), before);
+    }
+
     #[test]
     #[should_panic(expected = "credit-line: draw exceeds the line's limit")]
     fn draw_cannot_exceed_the_limit_even_if_overfunded() {
