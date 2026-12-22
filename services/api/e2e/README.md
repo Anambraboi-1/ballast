@@ -26,6 +26,12 @@ They **tighten the margin thresholds** under the position's real LTV instead. Th
 shared by every line (or repo) on the asset, so anyone else using the deployment sees them while the
 drill runs. See [Restoring thresholds](#restoring-thresholds-after-an-aborted-run).
 
+## Two more drills
+
+| Drill | Wrapper | What it proves |
+|---|---|---|
+| `compliance.ts` | `scripts/e2e-compliance.sh` | A borrower on KYB hold cannot pledge, but can still repay and release, and a held lender can withdraw. Needs the API started with `COMPLIANCE_ENFORCED=true`. |
+
 ## Which drill after which change
 
 | You changed | Run |
