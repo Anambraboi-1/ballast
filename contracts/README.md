@@ -505,6 +505,20 @@ Where `ballast-common` raises them today: `access::read_roles` and `custody::rea
 
 
 
+## Writing contract tests
+
+Use the shared `ballast-test-utils` dev-only crate (`contracts/test-utils`) instead of duplicating
+`MockToken` or `MockPriceGuard` in individual contract test files:
+
+```toml
+[dev-dependencies]
+ballast-test-utils = { path = "../test-utils" }
+```
+
+Import `ballast_test_utils::mock_token::{MockToken, MockTokenClient}` (supports `mint`, `balance`,
+`approve` with `expiration_ledger` enforcement, `allowance`, `transfer_from`, and `transfer`) and
+`ballast_test_utils::mock_price_guard::{MockPriceGuard, MockPriceGuardClient}`.
+
 ## License
 
 All workspace crates inherit `license = "MIT"` from `contracts/Cargo.toml`, matching the repository's `LICENSE` file.

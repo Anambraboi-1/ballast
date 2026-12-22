@@ -42,6 +42,8 @@ done
 contract_roots=()
 for d in contracts/*/src; do
   [[ "$d" == "contracts/integration-tests/src" ]] && continue
+  # Dev-only crate: it holds the shared test mocks and is only ever a dev-dependency.
+  [[ "$d" == "contracts/test-utils/src" ]] && continue
   contract_roots+=("$d")
 done
 if (( ${#contract_roots[@]} == 0 )); then
