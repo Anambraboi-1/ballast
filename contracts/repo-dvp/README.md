@@ -228,6 +228,7 @@ Every message below is copied from `src/lib.rs` (and, for the `margin:` and `col
 | `repo-dvp: tighten_asset_config cannot loosen the asset config` | `tighten_asset_config` | The fast path only raises the haircut or lowers thresholds, keeping the guard and caps. | Yes: use `queue_asset_config` |
 | `repo-dvp: asset not configured` | `propose`, `accept_and_settle`, `call_margin`, `default_close`, `default_at_maturity`, `release_excess`, `top_up` (only while a margin call is open), `tighten_asset_config`, `queue_asset_config`, `enable_asset`, `disable_asset`, and the reads `asset_config`, `is_asset_enabled`, `margin_view` | `configure_asset` was never called for the asset. A first listing cannot be queued; it goes through `configure_asset`. | Admin |
 | `repo-dvp: asset is disabled` | `propose`, `accept_and_settle` | The admin disabled the asset. These are the only two calls that check it: unwinding, topping up and defaulting an existing trade still work. | Admin |
+| `repo-dvp: price is not Ok, refusing to settle` | `accept_and_settle` | The guarded price is not `Ok`, so no new position may be opened. Unwinding, topping up and defaulting are not gated on it. | Wait for the price to return to `Ok` |
 
 ### Proposing and settling
 
