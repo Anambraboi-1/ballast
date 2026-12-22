@@ -31,6 +31,7 @@ drill runs. See [Restoring thresholds](#restoring-thresholds-after-an-aborted-ru
 | Drill | Wrapper | What it proves |
 |---|---|---|
 | `compliance.ts` | `scripts/e2e-compliance.sh` | A borrower on KYB hold cannot pledge, but can still repay and release, and a held lender can withdraw. Needs the API started with `COMPLIANCE_ENFORCED=true`. |
+| `webhooks.ts` | `scripts/e2e-webhooks.sh` | A signed delivery arrives, and a receiver answering 500 gets a retry. Needs `WEBHOOK_RECEIVER_URL`, a public tunnel to local port `WEBHOOK_RECEIVER_PORT` (default 4599): the API does not deliver to loopback. Run `e2e-services.sh` first, and set `API_WEBHOOK_INTERVAL_MS=1000` for quick retries. |
 
 ## Which drill after which change
 
