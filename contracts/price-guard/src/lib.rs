@@ -154,7 +154,8 @@ pub struct AssetGuardConfig {
 pub struct HaltInfo {
     /// The baseline `guarded_price` keeps returning while halted. `None` if none was ever recorded.
     pub last_good: Option<i128>,
-    /// The median that tripped the halt; confirming promotes it to the new `last_good`.
+    /// The value confirming would promote to the new `last_good`: the median that tripped the
+    /// halt, or a later agreed median if the price has since moved back towards `last_good`.
     pub pending: Option<i128>,
 }
 
@@ -212,7 +213,8 @@ enum DataKey {
     /// Set once a `Halted` status is observed; cleared only by `confirm_halt_cleared`. While set,
     /// `guarded_price` reports `Halted` regardless of what a fresh read would otherwise say.
     Halted(Address),
-    /// The median value that *triggered* the halt, held here until a human confirms it. Confirming
+    /// The median value that *triggered* the halt, held here until a human confirms it, and moved
+    /// back with the price if the move reverts (see `follow_price_back`). Confirming
     /// promotes it to `LastGood` — otherwise the very next read would recompute the same
     /// still-too-large move against the stale `LastGood` and immediately re-halt.
     PendingHaltValue(Address),
@@ -609,6 +611,59 @@ fn within_band(values: &[i128], band_bps: u32) -> bool {
     !deviation_exceeds_band(max - min, min, band_bps)
 }
 
+/// The median the fresh sources agree on: at least two of them, all within `band_bps` of each
+/// other. `None` is what `evaluate` reports as `Degraded`.
+///
+/// For an even count this is the average of the two middle values, rounded down.
+fn agreed_median(fresh_values: &Vec<i128>, band_bps: u32) -> Option<i128> {
+    if fresh_values.len() < 2 {
+        return None;
+    }
+    let mut sorted = alloc_free_sort::SortBuf::from(fresh_values);
+    sorted.sort();
+    let len = sorted.len();
+    let mut as_array: [i128; 8] = [0; 8];
+    for (i, slot) in as_array.iter_mut().enumerate().take(len) {
+        *slot = sorted.get(i);
+    }
+    if !within_band(&as_array[..len], band_bps) {
+        return None;
+    }
+    Some(if len % 2 == 1 {
+        sorted.get(len / 2)
+    } else {
+        // `lo + (hi - lo) / 2` equals `(lo + hi) / 2` for the positive values kept here, without
+        // an intermediate sum that can overflow.
+        let lo = sorted.get(len / 2 - 1);
+        let hi = sorted.get(len / 2);
+        lo + (hi - lo) / 2
+    })
+}
+
+/// While halted, moves the value awaiting confirmation back with the price when a move reverts.
+///
+/// The new median is taken only if it lies between the `LastGood` baseline and the value held, or
+/// within the daily move band of the baseline. A further move is ignored, so confirming can never
+/// promote a price further from the baseline than what `halt_info` already showed; the next
+/// evaluation halts on that move instead.
+fn follow_price_back(
+    env: &Env,
+    pending_key: &DataKey,
+    last: i128,
+    median: i128,
+    config: &AssetGuardConfig,
+) {
+    let Some(pending) = env.storage().persistent().get::<_, i128>(pending_key) else {
+        return;
+    };
+    let between = median >= last.min(pending) && median <= last.max(pending);
+    let near_baseline = last > 0
+        && !deviation_exceeds_band((median - last).abs(), last, config.daily_move_band_bps);
+    if between || near_baseline {
+        env.storage().persistent().set(pending_key, &median);
+    }
+}
+
 /// Records `to` as `asset`'s latest status and emits `status_changed` when it differs from the
 /// previous one (an asset with no recorded status counts as coming from `Degraded`).
 fn check_and_emit_status_change(env: &Env, asset: &Address, to: PriceStatus, value: i128) {
@@ -686,6 +741,7 @@ fn evaluate(env: &Env, asset: Address) -> GuardedPrice {
     let already_halted: bool = env.storage().persistent().get(&halted_key).unwrap_or(false);
 
     let now = env.ledger().timestamp();
+    let agreed = agreed_median(&fresh_values, config.band_bps);
 
     if already_halted {
         ttl::extend_persistent(env, &halted_key);
@@ -693,6 +749,9 @@ fn evaluate(env: &Env, asset: Address) -> GuardedPrice {
         let pending_key = DataKey::PendingHaltValue(asset.clone());
         if env.storage().persistent().has(&pending_key) {
             ttl::extend_persistent(env, &pending_key);
+            if let (Some(median), Some(last)) = (agreed, last_good_val) {
+                follow_price_back(env, &pending_key, last, median, &config);
+            }
         }
         let val = last_good_val.unwrap_or(0);
         check_and_emit_status_change(env, &asset, PriceStatus::Halted, val);
@@ -705,46 +764,20 @@ fn evaluate(env: &Env, asset: Address) -> GuardedPrice {
         };
     }
 
-    if fresh_values.len() < 2 {
-        let val = last_good_val.unwrap_or(0);
-        check_and_emit_status_change(env, &asset, PriceStatus::Degraded, val);
-        return GuardedPrice {
-            asset,
-            value: val,
-            status: PriceStatus::Degraded,
-            ts: last_good_ts,
-            sources: fresh_sources,
-        };
-    }
-
-    let mut plain_values: alloc_free_sort::SortBuf = alloc_free_sort::SortBuf::from(&fresh_values);
-    plain_values.sort();
-    let len = plain_values.len();
-    let median_value = if len % 2 == 1 {
-        plain_values.get(len / 2)
-    } else {
-        // `lo + (hi - lo) / 2` equals `(lo + hi) / 2` for the positive values kept here, without
-        // an intermediate sum that can overflow.
-        let lo = plain_values.get(len / 2 - 1);
-        let hi = plain_values.get(len / 2);
-        lo + (hi - lo) / 2
+    let median_value = match agreed {
+        Some(median_value) => median_value,
+        None => {
+            let val = last_good_val.unwrap_or(0);
+            check_and_emit_status_change(env, &asset, PriceStatus::Degraded, val);
+            return GuardedPrice {
+                asset,
+                value: val,
+                status: PriceStatus::Degraded,
+                ts: last_good_ts,
+                sources: fresh_sources,
+            };
+        }
     };
-
-    let mut as_array: [i128; 8] = [0; 8];
-    for (i, slot) in as_array.iter_mut().enumerate().take(len) {
-        *slot = plain_values.get(i);
-    }
-    if !within_band(&as_array[..len], config.band_bps) {
-        let val = last_good_val.unwrap_or(0);
-        check_and_emit_status_change(env, &asset, PriceStatus::Degraded, val);
-        return GuardedPrice {
-            asset,
-            value: val,
-            status: PriceStatus::Degraded,
-            ts: last_good_ts,
-            sources: fresh_sources,
-        };
-    }
 
     if let Some(last) = last_good_val {
         if last > 0 {
@@ -1620,6 +1653,11 @@ impl PriceGuard {
     /// the halt is promoted to `LastGood` as the new baseline. Without this, the very next
     /// `guarded_price` call would recompute the same still-large move against the stale baseline
     /// and immediately re-halt.
+    ///
+    /// If the sources agreed on a price back towards the old baseline while the asset was halted,
+    /// that later value is promoted instead, so one call leaves the guard `Ok` at the current
+    /// price after a spike that reverted. A move further away is never adopted while halted: the
+    /// next evaluation after this call halts on it, for the operator to confirm separately.
     pub fn confirm_halt_cleared(env: Env, risk: Address, asset: Address) {
         risk.require_auth();
         access::require_risk(&env);
@@ -3524,19 +3562,18 @@ mod test {
         assert_eq!(stale.status, PriceStatus::Halted);
         assert_eq!(stale.value, SCALE);
 
-        // Confirm clears the latch and promotes the value that tripped it (`jumped`) to the new
-        // baseline. The sources are stale, so the guard is not Ok until a fresh publish arrives.
+        // The sources last agreed back at SCALE, so that is what confirming promotes, not the
+        // reverted spike. They are stale, so the guard is not Ok until a fresh publish arrives.
         client.confirm_halt_cleared(&risk, &asset);
+        assert_eq!(client.last_good(&asset), Some(SCALE));
         assert_ne!(client.guarded_price(&asset).status, PriceStatus::Ok);
 
-        // A fresh publish at the confirmed value then evaluates normally. (Publishing the old calm
-        // price instead would move 30% against the new baseline and halt again.)
         let t1 = env.ledger().timestamp();
-        client.publish_nav(&publisher, &asset, &jumped, &t1, &sig);
-        client.publish_source(&publisher, &asset, &feed, &jumped, &t1);
+        client.publish_nav(&publisher, &asset, &SCALE, &t1, &sig);
+        client.publish_source(&publisher, &asset, &feed, &SCALE, &t1);
         let after = client.guarded_price(&asset);
         assert_eq!(after.status, PriceStatus::Ok);
-        assert_eq!(after.value, jumped);
+        assert_eq!(after.value, SCALE);
     }
 
     #[test]
