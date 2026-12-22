@@ -27,6 +27,11 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   updated; an existing deployment needs PledgeVault redeployed (stored `AssetConfig` changed shape).
 
 ### Security
+- `POST /v1/tx/submit` no longer echoes the raw send error, which could name the RPC host and any key in
+  its URL (#919). A failed send answers `{ error: "submission failed", reason? }`, where `reason` is the
+  network's result code; the full error is logged (it was not before: Fastify's logger is off, so
+  `request.log` wrote nothing). `GET /v1/tx/:hash` now reports a fixed message for a failed settle
+  attempt instead of the stored exception.
 - The sanctions screen no longer drops listed names shorter than five characters (#870). Short aliases
   such as `ETA` and `BNC`, and listings whose only name is short (`KOTI CORP`), are now matched;
   matching is still on the whole name, so `ETA Holdings` does not match `ETA`. Only names with nothing
