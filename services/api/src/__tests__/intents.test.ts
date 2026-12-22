@@ -1,10 +1,11 @@
+import { Account, Keypair, Networks, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { describe, expect, it, vi } from "vitest";
 import { signSessionToken } from "../session-token.js";
 import { schema, type Database } from "@ballast/db";
 import type { ChainGateway } from "../chain.js";
 import type { ApiConfig } from "../config.js";
 import type { ContractClients } from "../contract-clients.js";
-import { INTENT_EXPIRY_MS, settleIntent, sweepPendingIntents } from "../intents.js";
+import { INTENT_EXPIRY_MARGIN_MS, INTENT_EXPIRY_MS, recordIntent, settleIntent, sweepPendingIntents } from "../intents.js";
 import { buildServer } from "../server.js";
 
 /**
@@ -313,6 +314,36 @@ describe("sweepPendingIntents", () => {
     expect(maxActive).toBeLessThanOrEqual(5);
     expect(maxActive).toBeGreaterThan(1);
   });
+
+  it("expires a short-timeout envelope after expiresAt + margin even before INTENT_EXPIRY_MS", async () => {
+    const now = Date.now();
+    const shortIntent = intent({
+      txHash: "short",
+      createdAt: new Date(now - 2 * 60_000),
+      expiresAt: new Date(now - INTENT_EXPIRY_MARGIN_MS - 1000),
+    });
+    const { db, updated } = makeDb(new Map([[schema.txIntent, [shortIntent]]]));
+
+    const tally = await sweepPendingIntents(db, chainWith({ status: "NOT_FOUND" }), noContracts, now);
+
+    expect(tally).toEqual({ settled: 0, failed: 0, expired: 1, errors: 0, remaining: 0 });
+    expect(updated.some((u) => u.table === schema.txIntent && u.set.status === "expired")).toBe(true);
+  });
+
+  it("keeps a long-timeout envelope pending past INTENT_EXPIRY_MS while before expiresAt + margin", async () => {
+    const now = Date.now();
+    const longIntent = intent({
+      txHash: "long",
+      createdAt: new Date(now - 2 * INTENT_EXPIRY_MS),
+      expiresAt: new Date(now + 60_000),
+    });
+    const { db, updated } = makeDb(new Map([[schema.txIntent, [longIntent]]]));
+
+    const tally = await sweepPendingIntents(db, chainWith({ status: "NOT_FOUND" }), noContracts, now);
+
+    expect(tally).toEqual({ settled: 0, failed: 0, expired: 0, errors: 0, remaining: 0 });
+    expect(updated).toHaveLength(0);
+  });
 });
 
 describe("POST /v1/tx/submit", () => {
@@ -365,5 +396,32 @@ describe("POST /v1/tx/submit", () => {
     expect(res.json()).toMatchObject({ txHash: "abc123", status: "settled", ledger: 321 });
     expect(chain.send).toHaveBeenCalledWith("signed");
     expect(updated).toContainEqual({ table: schema.creditLine, set: { contractLineId: "9", status: "open" } });
+  });
+});
+
+describe("recordIntent: expiry from the envelope", () => {
+  const build = (timeoutS: number) => {
+    const source = new Account(Keypair.random().publicKey(), "1");
+    return new TransactionBuilder(source, { fee: "100", networkPassphrase: Networks.TESTNET })
+      .addOperation(Operation.bumpSequence({ bumpTo: "5" }))
+      .setTimeout(timeoutS)
+      .build();
+  };
+  const record = async (xdr: string) => {
+    const rows: Array<{ expiresAt: Date | null }> = [];
+    const db = { insert: () => ({ values: async (row: { expiresAt: Date | null }) => void rows.push(row) }) };
+    const chain = { txHash: () => "hash" } as unknown as ChainGateway;
+    await recordIntent(db as unknown as Database, chain, { xdr, kind: "repo.top_up", refId: "r", partyId: "p" });
+    return rows[0].expiresAt;
+  };
+
+  it("stores the maxTime of a real transaction", async () => {
+    const tx = build(300);
+    expect(await record(tx.toXDR())).toEqual(new Date(Number(tx.timeBounds!.maxTime) * 1000));
+  });
+
+  it("stores null for an envelope with no maxTime or one it cannot read", async () => {
+    expect(await record(build(0).toXDR())).toBeNull();
+    expect(await record("not-xdr")).toBeNull();
   });
 });

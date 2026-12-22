@@ -35,6 +35,8 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   being in `deploy/.env.prod.example`, and `caddy validate` on `deploy/Caddyfile`. Dummy values only (#772).
 
 ### Changed
+- `services/api` now expires an unseen transaction intent 60 seconds after its envelope's `timeBounds.maxTime`
+  instead of after a fixed age; envelopes without one keep the old rule. Needs database migration `0016`.
 - `price-guard`: the module comment now describes current behaviour only, and `contracts/price-guard/README.md`
   gained a function table, the status decision flow and a table of constants (#125). History dropped from the comment:
   the 2026-02-22 YieldBlox exploit that motivated the contract, `publish_nav` signatures becoming verified on-chain,
