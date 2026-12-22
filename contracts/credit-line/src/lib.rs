@@ -84,7 +84,7 @@
 //!
 //! **Events.** Like `PledgeVault`, state changes publish one event with the shape
 //! `((Symbol, line), payload)`: `line_funded` from `fund`, `drawn` from `draw`, `repaid` from `repay`, `line_closed` from
-//! `close_liquidated`, `surplus_claimed` from `claim_surplus` and `undrawn_withdrawn` from
+//! `close_liquidated`, `line_opened` from `open`, `surplus_claimed` from `claim_surplus` and `undrawn_withdrawn` from
 //! `withdraw_undrawn` (which moves the lender's
 //! funded exposure and so needs an on-chain trace for the console and indexer). See `README.md`'s
 //! events table for the exact topics and payloads:
@@ -609,6 +609,17 @@ impl CreditLine {
             .instance()
             .set(&DataKey::NextLineId, &(id + 1));
 
+        env.events().publish(
+            (Symbol::new(&env, "line_opened"), id),
+            (
+                lender.clone(),
+                borrower.clone(),
+                asset.clone(),
+                limit,
+                rate_bps,
+                cure_s,
+            ),
+        );
         write_line(
             &env,
             id,
@@ -1987,6 +1998,32 @@ mod test {
         let second = try_open(&h, &h.lender, &h.borrower, &h.asset, limit, 1_000, 86_400);
         assert_eq!(first, 0);
         assert_eq!(second, first + 1);
+    }
+
+    #[test]
+    fn open_publishes_line_opened_event() {
+        use soroban_sdk::testutils::Events as _;
+        use soroban_sdk::TryFromVal;
+
+        let h = setup(500, PRICE_SCALE, PriceStatus::Ok);
+        let id = open_line(&h, 1_000_000);
+
+        let events = h.env.events().all().filter_by_contract(&h.credit_line.address);
+        let items = events.events();
+        assert_eq!(items.len(), 1);
+        let soroban_sdk::xdr::ContractEventBody::V0(body) = &items[0].body;
+        let val = |v| soroban_sdk::Val::try_from_val(&h.env, v).unwrap();
+        assert_eq!(
+            Symbol::try_from_val(&h.env, &val(&body.topics[0])).unwrap(),
+            Symbol::new(&h.env, "line_opened")
+        );
+        assert_eq!(u64::try_from_val(&h.env, &val(&body.topics[1])).unwrap(), id);
+        let data: (Address, Address, Address, i128, u32, u64) =
+            TryFromVal::try_from_val(&h.env, &val(&body.data)).unwrap();
+        assert_eq!(
+            data,
+            (h.lender.clone(), h.borrower.clone(), h.asset.clone(), 1_000_000, 1_000, 86_400)
+        );
     }
 
     #[test]
