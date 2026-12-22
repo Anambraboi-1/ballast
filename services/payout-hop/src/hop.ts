@@ -51,8 +51,18 @@ export function loadPayoutPolicy(env: NodeJS.ProcessEnv = process.env): PayoutPo
   }
   const bad = destinations.find((a) => !StrKey.isValidEd25519PublicKey(a));
   if (bad) throw new Error(`payout-hop: "${bad}" in PAYOUT_HOP_ALLOWED_DESTINATIONS is not a G-address`);
-  const maxWhole = env.PAYOUT_HOP_MAX_AMOUNT ? BigInt(env.PAYOUT_HOP_MAX_AMOUNT) : DEFAULT_MAX_WHOLE_USDC;
-  return { allowedDestinations: new Set(destinations), usdcIssuer: issuer, maxAmount: maxWhole * UNIT };
+  return { allowedDestinations: new Set(destinations), usdcIssuer: issuer, maxAmount: loadMaxWhole(env) * UNIT };
+}
+
+/** The per-payout cap in whole USDC. Unset keeps the default. */
+function loadMaxWhole(env: NodeJS.ProcessEnv): bigint {
+  const raw = env.PAYOUT_HOP_MAX_AMOUNT;
+  if (raw === undefined) return DEFAULT_MAX_WHOLE_USDC;
+  const value = raw.trim();
+  if (!/^[1-9][0-9]*$/.test(value)) {
+    throw new Error(`payout-hop: PAYOUT_HOP_MAX_AMOUNT must be a positive whole number of USDC, got "${raw}"`);
+  }
+  return BigInt(value);
 }
 
 function checkPolicy(args: ForwardPayoutArgs, policy: PayoutPolicy): void {

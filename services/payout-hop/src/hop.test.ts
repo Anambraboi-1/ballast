@@ -465,4 +465,17 @@ describe("loadPayoutPolicy", () => {
     expect(() => loadPayoutPolicy({ PAYOUT_HOP_USDC_ISSUER: USDC_ISSUER })).toThrow(/ALLOWED_DESTINATIONS/);
     expect(() => loadPayoutPolicy({ ...env, PAYOUT_HOP_ALLOWED_DESTINATIONS: "GNOTANADDRESS" })).toThrow(/not a G-address/);
   });
+
+  it("refuses a cap that is not a positive whole number of USDC, naming the variable", () => {
+    for (const bad of ["250.5", "-5", "0", "", "   ", "0x10", "1e3", "+7", "abc"]) {
+      expect(() => loadPayoutPolicy({ ...env, PAYOUT_HOP_MAX_AMOUNT: bad }), JSON.stringify(bad)).toThrow(
+        /PAYOUT_HOP_MAX_AMOUNT must be a positive whole number of USDC/,
+      );
+    }
+  });
+
+  it("trims the cap and keeps the default when it is unset", () => {
+    expect(loadPayoutPolicy({ ...env, PAYOUT_HOP_MAX_AMOUNT: " 250 " }).maxAmount).toBe(250n * UNIT);
+    expect(loadPayoutPolicy({ ...env, PAYOUT_HOP_MAX_AMOUNT: undefined }).maxAmount).toBe(5_000n * UNIT);
+  });
 });
