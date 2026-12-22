@@ -15,6 +15,8 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   being in `deploy/.env.prod.example`, and `caddy validate` on `deploy/Caddyfile`. Dummy values only (#772).
 
 ### Changed
+- The license is now MIT everywhere it is declared: `contracts/Cargo.toml` said `UNLICENSED` (inherited by all nine
+  crates) and no `package.json` had a `license` field, while `LICENSE` and the README say MIT (#760).
 - `services/api`'s `typecheck` now also checks the e2e drills (`e2e/*.ts`) through `tsconfig.e2e.json`, so a drill
   that no longer compiles fails CI instead of the next testnet run (#737).
 - **Breaking (`pledge-vault` ABI, #180):** `PledgeVault::configure_asset` now takes only
