@@ -6,6 +6,8 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
 ## [Unreleased]
 
 ### Added
+- Optional expiry for institution API keys (`expiresInDays` on creation, `expiresAt` in the list,
+  an `x-api-key-expires-at` warning header in the last 7 days). Needs database migration `0015`.
 - `PriceGuard` implements the SEP-40 Oracle Consumer Interface, version 0.1.0 (#795): `base`, `assets`,
   `decimals` (7), `resolution` (60 s), `price`, `prices` and `lastprice`, so protocols such as Blend can read it.
   The view returns `None` unless the guard's status is `Ok`; Ballast's own contracts still use
