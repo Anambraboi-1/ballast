@@ -26,6 +26,13 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   risk config is the only one. `scripts/deploy.sh` and `scripts/redeploy-price-guard.sh` are
   updated; an existing deployment needs PledgeVault redeployed (stored `AssetConfig` changed shape).
 
+### Fixed
+- `RepoDvP::unwind` signed by the cash borrower now cuts the borrower's leg-2 USDC allowance to the
+  sum still owed on their other settled trades (zero when none) instead of leaving the full ceiling
+  spendable for up to a week (#843). The borrower's transaction now authorizes one more nested call, an
+  `approve` on USDC, which a fresh simulation includes; a client that built the authorization by hand
+  must add it. A lender's or keeper's `unwind` and both default paths are unchanged, because the
+  borrower does not sign them; the leftover is documented.
 ### Security
 - The webhook SSRF guard refuses every block of the IANA special-purpose IPv4 registry (it missed the
   TEST-NET ranges, 192.88.99.0/24 and others) and the IPv6 form of a private IPv4 address:
