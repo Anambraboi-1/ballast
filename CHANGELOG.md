@@ -25,6 +25,9 @@ Ballast is pre-audit, testnet-only software and has no tagged releases yet; entr
   Built, Partial, Diverged or Not started, with a note and a link to the code. Version bumped to 1.1 (#748).
 - Contributor documentation: `ARCHITECTURE.md`, `TROUBLESHOOTING.md`, issue and PR templates,
   `CODEOWNERS`, a label set, per-service and per-package READMEs.
+- A bats-core harness for the shell scripts (`pnpm test:scripts`, `scripts/test/`, a new CI job),
+  with tests for the `retry()` helper: attempt count, exit status, the failure line and the stdout
+  of the final attempt. They run against stubs, so they need no Stellar CLI, network or sleeping.
 - `scripts/doctor.sh [--for deploy|dev|mainnet]` checks required tools and versions; `deploy.sh`,
   `dev-setup.sh` and `deploy-mainnet-prices.sh` run it first (#750).
 - `scripts/check-deploy-config.sh`, run in CI: `docker compose config` on both compose files, the expected
