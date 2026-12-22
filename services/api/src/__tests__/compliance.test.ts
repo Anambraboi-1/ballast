@@ -422,3 +422,63 @@ describe("compliance in front of the routes", () => {
     expect(screen).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("SanctionsList parsing variants", () => {
+  // Synthetic rows (the ids and addresses are not OFAC's), in SDN.CSV's 12-column layout with remarks last.
+  const row = (entNum: string, name: string, remarks: string) =>
+    `${entNum},${name},-0- ,"TEST",-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,-0- ,"${remarks}"`;
+  const XBT = "1TestXbtAddressOne111111111111111";
+  const ETH = "0x00000000000000000000000000000000000000Aa";
+  const SHARED = "1TestSharedAddress22222222222222";
+  const SDN_ROWS = [
+    row("900001", '"ORANGE RIVER HOLDINGS"', "f.k.a. 'BLUE HARBOUR MARITIME'; n.k.a. 'GREEN DELTA VENTURES'."),
+    row("900002", '"KESTREL WALLET OPERATORS"', `Digital Currency Address - XBT ${XBT}; alt. Digital Currency Address - ETH ${ETH};`),
+    row("", '"ORPHAN LISTING NAME"', "a.k.a. 'ORPHAN ALIAS NAME'."),
+    row("900004", "-0- ", `a.k.a. 'NAMELESS ALIAS NAME'; Digital Currency Address - XBT 1TestNamelessAddress3333333333;`),
+    row("900005", '"FIRST SHARED HOLDER"', `Digital Currency Address - XBT ${SHARED};`),
+    row("900006", '"SECOND SHARED HOLDER"', `Digital Currency Address - XBT ${SHARED};`),
+  ];
+  const ALT_ROWS = ['900001,1,"aka",-0- ,-0- ', '900001,2,"fka",-0-,-0- '].join("\n");
+  const list = new SanctionsList(SDN_ROWS.join("\n"), ALT_ROWS);
+
+  it("matches f.k.a. and n.k.a. names in the remarks, not only a.k.a.", () => {
+    expect(list.screen({ legalName: "Blue Harbour Maritime" })).toEqual([
+      { type: "name", listed: "BLUE HARBOUR MARITIME", entNum: "900001" },
+    ]);
+    expect(list.screen({ legalName: "Green Delta Ventures" })).toEqual([
+      { type: "name", listed: "GREEN DELTA VENTURES", entNum: "900001" },
+    ]);
+  });
+
+  it("indexes every digital-currency address in one remark, the alt. ones included", () => {
+    expect(list.screen({ stellarAccounts: [XBT, ETH.toLowerCase()] })).toEqual([
+      { type: "address", listed: `XBT ${XBT}`, entNum: "900002" },
+      { type: "address", listed: `ETH ${ETH}`, entNum: "900002" },
+    ]);
+  });
+
+  it("matches nothing for an ALT.CSV row whose alias is -0-", () => {
+    // clean() turns -0- into "", and addName drops keys under 5 characters, so this cannot fail on its own.
+    expect(list.screen({ legalName: "-0-" })).toEqual([]);
+    expect(list.screen({ legalName: "0" })).toEqual([]);
+    expect(list.screen({ legalName: "Orange River Holdings" }).map((m) => m.entNum)).toEqual(["900001"]);
+  });
+
+  it("skips an SDN row with no entNum or no name, remarks included", () => {
+    expect(list.screen({ legalName: "Orphan Listing Name" })).toEqual([]);
+    expect(list.screen({ legalName: "Orphan Alias Name" })).toEqual([]);
+    expect(list.screen({ legalName: "Nameless Alias Name" })).toEqual([]);
+    expect(list.screen({ stellarAccounts: ["1TestNamelessAddress3333333333"] })).toEqual([]);
+  });
+
+  it("keeps the later listing when two entNums publish the same address", () => {
+    // The address map holds one listing per address, so the row that comes last in SDN.CSV wins.
+    expect(list.screen({ stellarAccounts: [SHARED] })).toEqual([
+      { type: "address", listed: `XBT ${SHARED}`, entNum: "900006" },
+    ]);
+  });
+
+  it("counts every SDN row in entries, the skipped ones too", () => {
+    expect(list.entries).toBe(SDN_ROWS.length);
+  });
+});
